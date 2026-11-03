@@ -68,6 +68,22 @@
   .chakra svg { width: 100%; height: 100%; animation: spin 14s linear infinite; filter: drop-shadow(0 0 25px var(--orange)); }
   @keyframes chakraIn { from { opacity: 0; transform: scale(.3) rotate(-180deg); } to { opacity: .55; transform: scale(1) rotate(0); } }
 
+
+  /* ---------- Charakter-Bild (eigene GIF/PNG/WebM) ---------- */
+  .character {
+    position: absolute; bottom: 40px; z-index: 9; display: none;
+    height: var(--char-h, 720px); width: auto; max-width: 620px; object-fit: contain;
+    filter: drop-shadow(0 0 30px rgba(255,122,0,.55)) drop-shadow(10px 10px 0 rgba(0,0,0,.6));
+    opacity: 0;
+  }
+  .character.left  { left: 70px; }
+  .character.right { right: 70px; }
+  .character.show  { display: block; animation: charIn .7s 1.1s cubic-bezier(.2,1.4,.4,1) forwards, charFloat 4s 1.8s ease-in-out infinite; }
+  .character.right.show { animation-name: charInR, charFloat; }
+  @keyframes charIn  { from { opacity: 0; transform: translateX(-200px) scale(.6); } to { opacity: 1; transform: none; } }
+  @keyframes charInR { from { opacity: 0; transform: translateX(200px) scale(.6); }  to { opacity: 1; transform: none; } }
+  @keyframes charFloat { 0%,100% { opacity: 1; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-14px); } }
+
   /* ---------- Titel ---------- */
   .title-wrap {
     position: absolute; left: 0; right: 0; top: 330px;
@@ -265,6 +281,9 @@
     </svg>
   </div>
 
+  <img class="character" id="charImg" alt="">
+  <video class="character" id="charVid" autoplay loop muted playsinline></video>
+
   <div class="title-wrap">
     <div class="kanji" id="kanji">開始</div>
     <div class="title" id="title"></div>
@@ -418,6 +437,35 @@
 
   // Startsequenz: Rauch, wenn der Titel erscheint
   setTimeout(() => puff(960, 440, 380), 1350);
+
+
+  // ---------- Charakter-Bild ----------
+  // ?img=<Datei oder URL> (gif, png, webp, webm, mp4). Ohne Parameter wird
+  // automatisch "character.gif" / ".webp" / ".png" / ".webm" aus diesem Ordner gesucht.
+  const IMG  = p.get('img');
+  const SIDE = p.get('side') === 'right' ? 'right' : 'left';
+  const CHAR_H = p.get('imgheight');
+  function showChar(el, x) {
+    el.classList.add(SIDE, 'show');
+    if (CHAR_H) el.style.setProperty('--char-h', CHAR_H + 'px');
+    setTimeout(() => puff(SIDE === 'left' ? 350 : 1570, 700, 320), 1050);
+  }
+  function tryLoad(list) {
+    if (!list.length) return;
+    const src = list[0];
+    if (/\.(webm|mp4)(\?|$)/i.test(src)) {
+      const v = document.getElementById('charVid');
+      v.onloadeddata = () => showChar(v);
+      v.onerror = () => tryLoad(list.slice(1));
+      v.src = src;
+    } else {
+      const im = document.getElementById('charImg');
+      im.onload = () => showChar(im);
+      im.onerror = () => tryLoad(list.slice(1));
+      im.src = src;
+    }
+  }
+  tryLoad(IMG ? [IMG] : ['character.gif', 'character.webp', 'character.png', 'character.webm']);
 
   // ---------- Intro in Schleife wiederholen ----------
   if (LOOP) {
