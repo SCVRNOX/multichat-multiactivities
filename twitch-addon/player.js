@@ -8,7 +8,7 @@ let hls, recoveries = 0;
 async function startAt() {
   const name = (p.get('segment') || '').split('?')[0].split('/').pop();
   if (!media) return 0;
-  const text = await (await fetch(media)).text();
+  const text = await (await fetch(media, { cache: 'no-store' })).text();
   let t = 0, d = 0;
   for (const l of text.split('\n').map(x => x.trim())) {
     if (l.startsWith('#EXTINF:')) d = parseFloat(l.slice(8));
@@ -19,7 +19,8 @@ async function startAt() {
 }
 function play(url, start) {
   hls?.destroy();
-  hls = new Hls({ startPosition: start, workerPath: 'lib/hls.worker.js', lowLatencyMode: false, liveDurationInfinity: false,
+  hls = new Hls({ startPosition: start, workerPath: 'lib/hls.worker.js',
+    xhrSetup: (x, u) => { x.open('GET', u, true); if (u.includes('.m3u8')) x.setRequestHeader('Cache-Control', 'no-cache'); }, lowLatencyMode: false, liveDurationInfinity: false,
     maxBufferLength: 60, maxMaxBufferLength: 120, maxBufferSize: 200e6, backBufferLength: 60, abrEwmaDefaultEstimate: 1e7 });
   hls.on(Hls.Events.MANIFEST_PARSED, () => {
     const q = $('quality'); q.hidden = hls.levels.length < 2;
@@ -41,6 +42,14 @@ $('quality').onchange = e => { hls.nextLevel = +e.target.value; };
 $('speed').onchange = e => { v.playbackRate = +e.target.value; };
 $('live').hidden = !p.has('live');
 $('live').onclick = () => parent.postMessage('tfz-live', 'https://www.twitch.tv');
+const rec = (media || '').match(/\/[0-9a-f]+_(\w+)_\d+_(\d{10})\//), version = chrome.runtime.getManifest().version;
+$('rec').textContent = (rec ? `Aufnahme von ${rec[1]}, gestartet ${new Date(rec[2] * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Aufnahme ohne Kanalangabe') + `, Addon ${version}`;
+$('details').onclick = async e => {
+  // Ohne Parameter, darin stehen Zugangsschlüssel.
+  const clean = u => (u || '-').split('?')[0];
+  const text = [`Addon ${version}`, `Aufnahme ${clean(media)}`, `Master ${clean(master)}`, `Segment ${clean(p.get('segment'))}`, `Stelle ${Math.round(v.currentTime)} von ${Math.round(v.duration)}`, `Jetzt ${new Date().toISOString()}`].join('\n');
+  try { await navigator.clipboard.writeText(text); e.target.textContent = 'Kopiert'; } catch { prompt('Details:', text); }
+};
 $('close').onclick = () => parent.postMessage('tfz-close', 'https://www.twitch.tv');
 addEventListener('keydown', e => {
   if (e.target !== document.body) return;

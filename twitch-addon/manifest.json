@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Twitch Flüssig-Zurückspulen",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Spielt zurückgespulte Live-Streams und Replays auf Twitch mit großem Puffer in einem eigenen Player ab.",
   "minimum_chrome_version": "111",
   "permissions": ["webRequest"],

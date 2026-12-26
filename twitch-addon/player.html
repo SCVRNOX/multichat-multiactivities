@@ -12,6 +12,7 @@
   button:hover { border-color:#ff7a00; } :focus-visible { outline:2px solid #ff7a00; }
   #live { background:#c1121f; border-color:#c1121f; font-weight:600; }
   #info { flex:1; color:#a7a2b0; font-variant-numeric:tabular-nums; }
+  #rec { padding:0 10px 6px; background:#17171f; color:#a7a2b0; }
   #msg { padding:8px; background:#4a1d10; } [hidden] { display:none !important; }
   video { flex:1; min-height:0; width:100%; }
 </style>
@@ -22,8 +23,9 @@
   <button data-s="10">+10 s</button><button data-s="30">+30 s</button><button data-s="300">+5 min</button><button id="end">Neueste Stelle</button><button id="live" hidden>● Live</button>
   <select id="quality" aria-label="Qualität" hidden></select>
   <select id="speed" aria-label="Tempo"><option value="1">1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
-  <span id="info"></span><button id="close">Zurück zu Twitch</button>
+  <span id="info"></span><button id="details">Details kopieren</button><button id="close">Zurück zu Twitch</button>
 </div>
+<div id="rec"></div>
 <div id="msg" role="alert" hidden></div>
 <video id="v" controls autoplay playsinline></video>
 <script src="lib/hls.min.js"></script><script src="player.js"></script>

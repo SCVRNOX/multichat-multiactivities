@@ -11,6 +11,9 @@ function goLive() {
 // Gemeinsamer Ordner aller Qualitätsstufen einer Aufnahme
 const root = u => u.split('?')[0].split('/').slice(0, -2).join('/');
 
+// Der Ordnername einer Aufnahme lautet <hash>_<kanal>_<stream-id>_<startzeit>
+const info = u => { const x = u.match(/\/[0-9a-f]+_(\w+)_\d+_(\d{10})\//); return x && { channel: x[1].toLowerCase(), start: +x[2] }; };
+
 const button = document.createElement('button');
 button.textContent = 'Flüssig-Modus';
 button.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:9998;padding:8px 14px;border:0;border-radius:6px;background:#ff7a00;color:#160a00;font:600 14px system-ui;cursor:pointer';
@@ -39,7 +42,7 @@ function open() {
   for (const k of ['master', 'media', 'segment']) if (found[k]) p.set(k, found[k]);
   if (!path.startsWith('/videos/')) p.set('live', 1);
   frame = document.createElement('iframe');
-  frame.allow = 'autoplay; fullscreen; picture-in-picture';
+  frame.allow = 'autoplay; clipboard-write; fullscreen; picture-in-picture';
   frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;z-index:9999;background:#000';
   frame.src = chrome.runtime.getURL('player.html') + '#' + p;
   if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
@@ -68,6 +71,8 @@ chrome.runtime.onMessage.addListener(m => {
   // Auf einer Kanalseite zählt nur die noch laufende Aufnahme, keine alten Replays oder Vorschauen.
   const id = path.match(/^\/videos\/(\d+)/)?.[1];
   if (!id && m.ended) return;
+  const rec = info(m.media);
+  if (!id && rec && rec.channel !== path.split('/')[1].toLowerCase()) return;
   if (id && m.master && !new URL(m.master).pathname.includes('/' + id)) return;
   if (found.media && root(m.media) === root(found.media)) { found.media = m.media; found.master = m.master || found.master; }
   else if (!id || m.master || !found.master) found = { master: m.master, media: m.media };
