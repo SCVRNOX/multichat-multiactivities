@@ -8,7 +8,8 @@ function goLive() {
   sessionStorage.setItem('tfz', JSON.stringify({ path, at: Date.now(), master: found.master, media: found.media }));
   location.reload();
 }
-const dir = u => u.slice(0, u.lastIndexOf('/') + 1);
+// Gemeinsamer Ordner aller Qualitätsstufen einer Aufnahme
+const root = u => u.split('?')[0].split('/').slice(0, -2).join('/');
 
 const button = document.createElement('button');
 button.textContent = 'Flüssig-Modus';
@@ -29,7 +30,7 @@ function checkPage() { if (path !== location.pathname) { path = location.pathnam
 function open() {
   checkPage();
   if (frame) return;
-  if (!found.media && !found.master) return toast('Noch keine Aufnahme erkannt. Spule den Stream erst einmal mit der Twitch-Leiste zurück, dann erscheint „Flüssig-Modus“.');
+  if (!found.media) return toast('Noch keine Aufnahme des aktuellen Streams erkannt. Spule den Stream erst einmal mit der Twitch-Leiste zurück, dann erscheint „Flüssig-Modus“.');
   const parent = box(); if (!parent) return;
   native = video();
   // Twitch lädt voraus: der Puffer wird abgezogen, damit es an der gesehenen Stelle weitergeht.
@@ -59,14 +60,20 @@ addEventListener('message', e => {
 chrome.runtime.onMessage.addListener(m => {
   checkPage();
   if (m.type === 'open') return open();
-  if (m.type === 'segment') { if (found.media && !frame) found.next = m.url; }
-  else if (m.type === 'master') found = { master: m.url };
-  else found.media = m.url;
-  // Segmente nur werten, wenn sie zur erkannten Aufnahme gehören (nicht zum Live-Feed).
-  if (found.next && found.media) found.segment = dir(found.next) === dir(found.media) ? found.next : null;
+  if (m.type === 'segment') {
+    // Zeigt, ob Twitch gerade die Aufnahme spielt (Stelle merken) oder den Live-Feed.
+    if (found.media && !frame) found.segment = root(m.url) === root(found.media) ? m.url : null;
+    return;
+  }
+  // Auf einer Kanalseite zählt nur die noch laufende Aufnahme, keine alten Replays oder Vorschauen.
+  const id = path.match(/^\/videos\/(\d+)/)?.[1];
+  if (!id && m.ended) return;
+  if (id && m.master && !new URL(m.master).pathname.includes('/' + id)) return;
+  if (found.media && root(m.media) === root(found.media)) { found.media = m.media; found.master = m.master || found.master; }
+  else if (!id || m.master || !found.master) found = { master: m.master, media: m.media };
 });
 setInterval(() => {
   checkPage();
   if (frame) { if (!frame.isConnected) close(false); else if (native && !native.paused) native.pause(); return; }
-  if ((found.media || found.master) && !button.isConnected) box()?.append(button);
+  if (found.media && !button.isConnected) box()?.append(button);
 }, 1000);
