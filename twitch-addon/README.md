@@ -8,7 +8,8 @@
 ## Benutzen
 1. Auf twitch.tv im Live-Stream einmal mit der Twitch-Leiste zurückspulen (oder ein Replay öffnen)
 2. Oben im Video auf **Flüssig-Modus** klicken (oder auf das Addon-Symbol)
-3. Über die Zeitleiste bis zum Streamanfang springen; **Zurück zu Twitch** beendet den Modus
+3. Über die Zeitleiste bis zum Streamanfang springen; **● Live** lädt das echte Live-Bild. Danach ist **Flüssig-Modus** sofort wieder da, ohne erneut bei Twitch zurückzuspulen
+4. **Zurück zu Twitch** beendet den Modus. **Neueste Stelle** ist das Ende der Aufnahme, das immer etwas hinter Live liegt
 
 Das Addon spielt nur Aufnahmen ab, die Twitch deinem Browser selbst schon geladen hat. Es sendet nichts an andere Server.
 

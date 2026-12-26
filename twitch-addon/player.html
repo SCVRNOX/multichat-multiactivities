@@ -10,6 +10,7 @@
   #bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px 8px; background:#17171f; }
   button,select { font:inherit; color:inherit; background:#0b0b10; border:1px solid #2c2c38; border-radius:5px; padding:5px 9px; cursor:pointer; }
   button:hover { border-color:#ff7a00; } :focus-visible { outline:2px solid #ff7a00; }
+  #live { background:#c1121f; border-color:#c1121f; font-weight:600; }
   #info { flex:1; color:#a7a2b0; font-variant-numeric:tabular-nums; }
   #msg { padding:8px; background:#4a1d10; } [hidden] { display:none !important; }
   video { flex:1; min-height:0; width:100%; }
@@ -18,7 +19,7 @@
 <body>
 <div id="bar">
   <button id="start">Zum Anfang</button><button data-s="-300">−5 min</button><button data-s="-30">−30 s</button><button data-s="-10">−10 s</button>
-  <button data-s="10">+10 s</button><button data-s="30">+30 s</button><button data-s="300">+5 min</button><button id="end">Ans Ende</button>
+  <button data-s="10">+10 s</button><button data-s="30">+30 s</button><button data-s="300">+5 min</button><button id="end">Neueste Stelle</button><button id="live" hidden>● Live</button>
   <select id="quality" aria-label="Qualität" hidden></select>
   <select id="speed" aria-label="Tempo"><option value="1">1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
   <span id="info"></span><button id="close">Zurück zu Twitch</button>

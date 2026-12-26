@@ -1,4 +1,13 @@
-let found = {}, path = location.pathname, frame = null, native = null, wasMuted = false;
+let path = location.pathname, found = restore(), frame = null, native = null, wasMuted = false;
+// Die erkannte Aufnahme übersteht das Neuladen, mit dem „Live“ zum echten Live-Bild zurückkehrt.
+function restore() {
+  try { const s = JSON.parse(sessionStorage.getItem('tfz')); sessionStorage.removeItem('tfz'); if (s.path === path && Date.now() - s.at < 60000) return { master: s.master, media: s.media }; } catch {}
+  return {};
+}
+function goLive() {
+  sessionStorage.setItem('tfz', JSON.stringify({ path, at: Date.now(), master: found.master, media: found.media }));
+  location.reload();
+}
 const dir = u => u.slice(0, u.lastIndexOf('/') + 1);
 
 const button = document.createElement('button');
@@ -27,6 +36,7 @@ function open() {
   const b = native.buffered, ahead = b.length ? Math.max(0, b.end(b.length - 1) - native.currentTime) : 0;
   const p = new URLSearchParams({ ahead });
   for (const k of ['master', 'media', 'segment']) if (found[k]) p.set(k, found[k]);
+  if (!path.startsWith('/videos/')) p.set('live', 1);
   frame = document.createElement('iframe');
   frame.allow = 'autoplay; fullscreen; picture-in-picture';
   frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;z-index:9999;background:#000';
@@ -41,7 +51,10 @@ function close(resume) {
   if (native) { native.muted = wasMuted; if (resume) native.play().catch(() => {}); }
   native = null;
 }
-addEventListener('message', e => { if (frame && e.source === frame.contentWindow && e.data === 'tfz-close') close(true); });
+addEventListener('message', e => {
+  if (!frame || e.source !== frame.contentWindow) return;
+  if (e.data === 'tfz-close') close(true); else if (e.data === 'tfz-live') goLive();
+});
 
 chrome.runtime.onMessage.addListener(m => {
   checkPage();
@@ -50,7 +63,7 @@ chrome.runtime.onMessage.addListener(m => {
   else if (m.type === 'master') found = { master: m.url };
   else found.media = m.url;
   // Segmente nur werten, wenn sie zur erkannten Aufnahme gehören (nicht zum Live-Feed).
-  if (found.next && found.media && dir(found.next) === dir(found.media)) found.segment = found.next;
+  if (found.next && found.media) found.segment = dir(found.next) === dir(found.media) ? found.next : null;
 });
 setInterval(() => {
   checkPage();

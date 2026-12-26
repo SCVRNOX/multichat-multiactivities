@@ -7,13 +7,15 @@ let hls, recoveries = 0;
 // Stelle finden, an der Twitch gerade war: Segmentname in der Playlist suchen und Längen aufsummieren.
 async function startAt() {
   const name = (p.get('segment') || '').split('?')[0].split('/').pop();
-  if (!media || !name) return 0;
+  if (!media) return 0;
+  const text = await (await fetch(media)).text();
   let t = 0, d = 0;
-  for (const l of (await (await fetch(media)).text()).split('\n').map(x => x.trim())) {
+  for (const l of text.split('\n').map(x => x.trim())) {
     if (l.startsWith('#EXTINF:')) d = parseFloat(l.slice(8));
     else if (l && l[0] !== '#') { t += d; if (l.split('?')[0].split('/').pop() === name) return Math.max(0, t - (+p.get('ahead') || 0)); }
   }
-  return 0;
+  // Vom Live-Bild aus geöffnet: laufende Aufnahme kurz vor dem neuesten Stand beginnen.
+  return text.includes('#EXT-X-ENDLIST') ? 0 : Math.max(0, t - 20);
 }
 function play(url, start) {
   hls?.destroy();
@@ -37,6 +39,8 @@ $('bar').onclick = e => { const s = e.target.dataset.s; if (s) go(v.currentTime 
 $('start').onclick = () => go(0); $('end').onclick = () => go(v.duration - 20);
 $('quality').onchange = e => { hls.nextLevel = +e.target.value; };
 $('speed').onchange = e => { v.playbackRate = +e.target.value; };
+$('live').hidden = !p.has('live');
+$('live').onclick = () => parent.postMessage('tfz-live', 'https://www.twitch.tv');
 $('close').onclick = () => parent.postMessage('tfz-close', 'https://www.twitch.tv');
 addEventListener('keydown', e => {
   if (e.target !== document.body) return;
