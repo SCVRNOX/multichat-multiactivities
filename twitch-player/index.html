@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twitch Player</title>
+<style>
+  :root { --bg:#0b0b10; --panel:#17171f; --line:#2c2c38; --text:#f3eee4; --dim:#a7a2b0; --accent:#ff7a00; color-scheme:dark; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:15px/1.4 system-ui,sans-serif; min-height:100vh; display:flex; flex-direction:column; }
+  button,input,select { font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:7px 11px; }
+  button { cursor:pointer; white-space:nowrap; }
+  button:hover { border-color:var(--accent); }
+  button[aria-pressed=true], .primary { background:var(--accent); border-color:var(--accent); color:#160a00; font-weight:600; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  [hidden] { display:none !important; }
+  header, #bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 14px; background:var(--panel); }
+  header button, header input, #bar button, #bar input, #bar select { background:var(--bg); }
+  header .primary, #bar button[aria-pressed=true], header button[aria-pressed=true] { background:var(--accent); }
+  #add { display:flex; gap:8px; flex:1 1 300px; } #add input { flex:1; min-width:0; }
+  #msg { padding:9px 14px; background:#4a1d10; }
+  main { flex:1; display:flex; min-height:0; }
+  #grid { flex:1; min-width:0; display:grid; gap:8px; padding:8px; align-content:start; grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr)); }
+  .tile { min-width:0; border:2px solid var(--line); border-radius:6px; overflow:hidden; background:#000; }
+  .tile.active { border-color:var(--accent); }
+  #grid.focus .tile.active { grid-column:1/-1; order:-1; }
+  #grid.focus .tile.active .video { height:min(56.25vw,calc(100vh - 210px)); aspect-ratio:auto; }
+  .head { display:flex; gap:8px; align-items:center; padding:5px 8px; background:var(--panel); }
+  .head .name { flex:1; min-width:0; text-align:left; overflow:hidden; text-overflow:ellipsis; background:none; border:0; }
+  .head button { padding:3px 9px; }
+  .video { aspect-ratio:16/9; min-height:300px; } .video iframe { width:100%; height:100%; border:0; display:block; }
+  aside { width:350px; border-left:1px solid var(--line); display:flex; flex-direction:column; }
+  aside iframe { flex:1; min-height:400px; width:100%; border:0; } aside p { padding:14px; color:var(--dim); }
+  #time { font-variant-numeric:tabular-nums; min-width:130px; } #jump input { width:100px; } #jump { display:flex; gap:6px; }
+  #lists { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:20px; padding:14px; }
+  h2 { font-size:15px; margin-bottom:6px; } li { display:flex; gap:6px; margin-bottom:5px; } ul { padding:0; list-style:none; }
+  li button:first-child { flex:1; min-width:0; text-align:left; overflow:hidden; text-overflow:ellipsis; } .dim { color:var(--dim); }
+  @media (max-width:850px) { main { flex-direction:column; } aside { width:auto; border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <form id="add"><input id="src" aria-label="Twitch-Link oder Kanalname" placeholder="Kanalname oder Twitch-Link (live oder Replay)"><button class="primary">Öffnen</button></form>
+  <button id="layout">Fokus-Ansicht</button><button id="chatBtn">Chat</button>
+</header>
+<div id="msg" role="alert" hidden></div>
+<div id="bar" hidden>
+  <button data-act="toggle">Play / Pause</button>
+  <span id="vod" style="display:contents">
+    <button data-skip="-300">−5 min</button><button data-skip="-30">−30 s</button><button data-skip="-10">−10 s</button>
+    <span id="time"></span>
+    <button data-skip="10">+10 s</button><button data-skip="30">+30 s</button><button data-skip="300">+5 min</button>
+    <form id="jump"><input id="to" aria-label="Springe zu Zeit" placeholder="1:23:45"><button>Springen</button></form>
+    <button data-act="mark">Merken</button><button data-act="link">Link mit Zeit</button>
+    <button id="all" aria-pressed="false">Alle Replays zusammen steuern</button>
+  </span>
+  <select id="quality" aria-label="Qualität"></select>
+</div>
+<main><section id="grid"></section><aside id="chat" hidden></aside></main>
+<section id="lists">
+  <div><h2>Gemerkte Stellen</h2><ul id="marks"></ul></div>
+  <div><h2>Weiterschauen</h2><ul id="recent"></ul></div>
+</section>
+<script>
+const $ = id => document.getElementById(id), MAX = 4;
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem('tp.' + k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem('tp.' + k, JSON.stringify(v)); } catch {} };
+let tiles = [], active = null, chatFor = null;
+let pos = load('pos', {}), marks = load('marks', []), focus = load('focus', true), chat = load('chat', false);
+
+function fmt(s) { s = Math.max(0, Math.floor(s || 0)); const p = n => String(n).padStart(2, '0'); return `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; }
+const stamp = s => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 3600)}h${Math.floor(s / 60) % 60}m${s % 60}s`; };
+function parseTime(v) {
+  v = String(v || '').trim().toLowerCase();
+  if (/^\d+(:\d{1,2}){1,2}$/.test(v)) return v.split(':').reduce((a, n) => a * 60 + +n, 0);
+  const m = v.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  return v && m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : null;
+}
+function parseSource(v) {
+  v = v.trim();
+  if (/^v?\d{8,}$/.test(v)) return { video: v.replace('v', '') };
+  if (/^@?\w{2,25}$/.test(v)) return { channel: v.replace('@', '').toLowerCase() };
+  let u; try { u = new URL(/^https?:/i.test(v) ? v : 'https://' + v); } catch { return null; }
+  if (!/(^|\.)twitch\.tv$/i.test(u.hostname) || /^clips\./i.test(u.hostname) || /\/clip\//.test(u.pathname)) return null;
+  const id = u.pathname.match(/\/(?:videos?|v)\/(\d+)/)?.[1] || u.searchParams.get('video')?.replace(/^v/, '');
+  if (/^\d+$/.test(id || '')) return { video: id, t: parseTime(u.searchParams.get('t')) };
+  const c = u.searchParams.get('channel') || u.pathname.split('/')[1];
+  return /^\w{2,25}$/.test(c || '') && !['videos', 'directory', 'settings', 'search', 'downloads'].includes(c) ? { channel: c.toLowerCase() } : null;
+}
+function msg(t) { $('msg').textContent = t || ''; $('msg').hidden = !t; }
+const label = s => s.channel ? s.channel + ' (live)' : 'Replay ' + s.video;
+const vods = () => $('all').getAttribute('aria-pressed') === 'true' ? tiles.filter(t => t.src.video) : [active];
+
+function open(src) {
+  const old = tiles.find(t => t.src.video === src.video && t.src.channel === src.channel);
+  if (old) { setActive(old); if (src.t != null) old.player.seek(src.t); return; }
+  if (!window.Twitch) return msg('Der Twitch-Player konnte nicht geladen werden. Prüfe Internet und Werbeblocker.');
+  if (tiles.length >= MAX) return msg('Es gehen höchstens 4 gleichzeitig. Schließe erst einen.');
+  msg();
+  const el = document.createElement('div'); el.className = 'tile';
+  el.innerHTML = '<div class="head"><button class="name" title="Auswählen"></button><button class="x">Schließen</button></div><div class="video"></div>';
+  const video = el.querySelector('.video'); video.id = 'p' + Date.now() + tiles.length;
+  el.querySelector('.name').textContent = label(src);
+  $('grid').append(el);
+  const start = src.t ?? pos[src.video]?.t ?? 0;
+  const o = { width: '100%', height: '100%', parent: [location.hostname], autoplay: true, muted: tiles.length > 0 };
+  if (src.video) { o.video = src.video; o.time = stamp(start); } else o.channel = src.channel;
+  const t = { src: { video: src.video, channel: src.channel }, el, player: new Twitch.Player(video.id, o), playing: false };
+  const P = Twitch.Player;
+  t.player.addEventListener(P.PLAYING, () => { t.playing = true; if (t === active) quality(); });
+  t.player.addEventListener(P.ENDED, () => { if (t.src.video) { t.ended = true; delete pos[t.src.video]; save('pos', pos); lists(); } });
+  el.querySelector('.name').onclick = () => setActive(t);
+  el.querySelector('.x').onclick = () => close(t);
+  tiles.push(t); setActive(t); persist();
+}
+function close(t) {
+  remember(t); t.el.remove(); tiles = tiles.filter(x => x !== t);
+  if (active === t) setActive(tiles[0] || null);
+  persist(); lists();
+}
+const persist = () => save('open', tiles.map(t => t.src));
+function setActive(t) {
+  active = t;
+  tiles.forEach(x => { x.el.classList.toggle('active', x === t); try { x.player.setMuted(x !== t); } catch {} });
+  $('bar').hidden = !t; $('vod').hidden = !t?.src.video;
+  if (t) { quality(); tick(); }
+  view();
+}
+function view() {
+  $('grid').classList.toggle('focus', focus); $('layout').setAttribute('aria-pressed', focus);
+  $('chatBtn').setAttribute('aria-pressed', chat); $('chat').hidden = !chat || !active;
+  const c = chat && active ? active.src.channel || '-' : null;
+  if (c === chatFor) return; chatFor = c; $('chat').replaceChildren();
+  if (c === '-') { const p = document.createElement('p'); p.textContent = 'Twitch bietet den Chat von Replays nicht zum Einbetten an. Live-Chat erscheint, wenn du einen Live-Kanal auswählst.'; $('chat').append(p); }
+  else if (c) { const f = document.createElement('iframe'); f.title = 'Chat von ' + c; f.src = `https://www.twitch.tv/embed/${c}/chat?parent=${location.hostname}&darkpopout`; $('chat').append(f); }
+}
+function quality() {
+  let q = [], cur; try { q = active.player.getQualities() || []; cur = active.player.getQuality(); } catch {}
+  $('quality').hidden = !q.length;
+  $('quality').replaceChildren(...q.map(x => new Option(x.name || x.group, x.group, false, x.group === cur)));
+}
+function remember(t) {
+  if (!t.src.video || !t.playing || t.ended) return;
+  const s = t.player.getCurrentTime();
+  if (s > 5) { pos[t.src.video] = { t: s, d: t.player.getDuration(), at: Date.now() }; }
+}
+function tick() { if (active?.src.video) { let a = 0, b = 0; try { a = active.player.getCurrentTime(); b = active.player.getDuration(); } catch {} $('time').textContent = `${fmt(a)} / ${fmt(b)}`; } }
+function seek(t, s) { t.ended = false; const d = t.player.getDuration(); t.player.seek(Math.max(0, d ? Math.min(s, d - 1) : s)); }
+const skip = n => vods().forEach(t => seek(t, t.player.getCurrentTime() + n));
+function toggle() { const p = active.player.isPaused(); (active.src.video ? vods() : [active]).forEach(t => p ? t.player.play() : t.player.pause()); }
+
+function lists() {
+  const row = (text, go, del) => { const li = document.createElement('li'), a = document.createElement('button'), b = document.createElement('button'); a.textContent = text; a.onclick = go; b.textContent = 'Löschen'; b.onclick = del; li.append(a, b); return li; };
+  const fill = (id, rows, empty) => { if (rows.length) $(id).replaceChildren(...rows); else { const li = document.createElement('li'); li.className = 'dim'; li.textContent = empty; $(id).replaceChildren(li); } };
+  fill('marks', marks.map(m => row(`${fmt(m.t)}  ${m.note || 'Replay ' + m.video}`, () => open({ video: m.video, t: m.t }), () => { marks = marks.filter(x => x !== m); save('marks', marks); lists(); })), 'Noch nichts. „Merken“ speichert die aktuelle Stelle eines Replays.');
+  fill('recent', Object.entries(pos).sort((a, b) => b[1].at - a[1].at).slice(0, 12).map(([id, p]) => row(`Replay ${id}  ${fmt(p.t)} / ${fmt(p.d)}`, () => open({ video: id }), () => { delete pos[id]; save('pos', pos); lists(); })), 'Angefangene Replays erscheinen hier.');
+}
+$('add').onsubmit = e => { e.preventDefault(); const s = parseSource($('src').value); if (!s) return msg('Das erkenne ich nicht. Nimm einen Kanalnamen oder einen Link wie twitch.tv/videos/123456789 (Clips gehen nicht).'); open(s); $('src').value = ''; };
+$('jump').onsubmit = e => { e.preventDefault(); const s = parseTime($('to').value); if (s == null) return msg('Zeit bitte als 1:23:45 oder 1h23m45s eingeben.'); msg(); seek(active, s); };
+$('layout').onclick = () => { focus = !focus; save('focus', focus); view(); };
+$('chatBtn').onclick = () => { chat = !chat; save('chat', chat); view(); };
+$('all').onclick = e => e.target.setAttribute('aria-pressed', e.target.getAttribute('aria-pressed') !== 'true');
+$('quality').onchange = e => active.player.setQuality(e.target.value);
+$('bar').onclick = async e => {
+  const { skip: n, act } = e.target.dataset;
+  if (n) skip(+n); if (act === 'toggle') toggle();
+  if (act === 'mark') { const t = active.player.getCurrentTime(), video = active.src.video, note = prompt('Notiz zu ' + fmt(t) + ' (optional):', ''); if (note !== null) { marks.unshift({ video, t, note }); save('marks', marks); lists(); } }
+  if (act === 'link') { const l = `https://www.twitch.tv/videos/${active.src.video}?t=${stamp(active.player.getCurrentTime())}`; try { await navigator.clipboard.writeText(l); e.target.textContent = 'Kopiert'; setTimeout(() => e.target.textContent = 'Link mit Zeit', 1500); } catch { prompt('Link:', l); } }
+};
+addEventListener('keydown', e => {
+  if (!active || e.ctrlKey || e.altKey || e.metaKey || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return;
+  const v = active.src.video, k = e.key.toLowerCase();
+  if (k === ' ' || k === 'k') toggle(); else if (v && k === 'arrowleft') skip(-10); else if (v && k === 'arrowright') skip(10);
+  else if (v && k === 'j') skip(-30); else if (v && k === 'l') skip(30); else if (/^[1-4]$/.test(k) && tiles[k - 1]) setActive(tiles[k - 1]); else return;
+  e.preventDefault();
+});
+setInterval(tick, 1000);
+setInterval(() => { tiles.forEach(remember); save('pos', pos); lists(); }, 5000);
+addEventListener('pagehide', () => { tiles.forEach(remember); save('pos', pos); });
+lists(); view();
+if (location.protocol === 'file:') msg('Twitch erlaubt den Player nicht in direkt geöffneten Dateien. Starte unter Windows start.bat in diesem Ordner.');
+else { const s = document.createElement('script'); s.src = 'https://player.twitch.tv/js/embed/v1.js'; s.onload = () => load('open', []).forEach(open); s.onerror = () => msg('Der Twitch-Player konnte nicht geladen werden. Prüfe Internet und Werbeblocker.'); document.head.append(s); }
+</script>
+</body>
+</html>
