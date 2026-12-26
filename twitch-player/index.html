@@ -35,6 +35,9 @@
   #lists { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:20px; padding:14px; }
   h2 { font-size:15px; margin-bottom:6px; } li { display:flex; gap:6px; margin-bottom:5px; } ul { padding:0; list-style:none; }
   li button:first-child { flex:1; min-width:0; text-align:left; overflow:hidden; text-overflow:ellipsis; } .dim { color:var(--dim); }
+  dialog { margin:auto; max-width:560px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:20px; }
+  dialog p, dialog ol, dialog input { margin-bottom:12px; } dialog ol { padding-left:22px; } dialog ol li { display:list-item; } dialog input { width:100%; background:var(--bg); }
+  dialog a { color:var(--accent); } code { user-select:all; background:var(--bg); padding:2px 5px; } .row { display:flex; gap:8px; margin-bottom:12px; }
   @media (max-width:850px) { main { flex-direction:column; } aside { width:auto; border:0; } }
 </style>
 </head>
@@ -46,6 +49,10 @@
 <div id="msg" role="alert" hidden></div>
 <div id="bar" hidden>
   <button data-act="toggle">Play / Pause</button>
+  <span id="live" style="display:contents">
+    <button data-back="30">−30 s</button><button data-back="60">−1 min</button><button data-back="300">−5 min</button><button data-back="900">−15 min</button><button data-back="all">Zum Streamanfang</button>
+  </span>
+  <button data-act="golive" id="golive">Zurück zu Live</button>
   <span id="vod" style="display:contents">
     <button data-skip="-300">−5 min</button><button data-skip="-30">−30 s</button><button data-skip="-10">−10 s</button>
     <span id="time"></span>
@@ -56,6 +63,20 @@
   </span>
   <select id="quality" aria-label="Qualität"></select>
 </div>
+<dialog id="setup">
+  <form method="dialog" id="setupForm">
+    <h2>Zurückspulen einrichten (einmalig)</h2>
+    <p>Um das laufende Replay eines Streams zu finden, braucht der Player eine kostenlose Twitch Client-ID.</p>
+    <ol>
+      <li><a href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener">Neue Twitch-App anlegen</a> (Name frei wählbar, Kategorie „Website Integration“, Client-Typ „Öffentlich“).</li>
+      <li>Als OAuth Redirect URL genau das eintragen: <code id="redirect"></code></li>
+      <li>Die Client-ID hier einfügen und bei Twitch anmelden.</li>
+    </ol>
+    <input id="cid" aria-label="Client-ID" placeholder="Client-ID" autocomplete="off">
+    <div class="row"><button class="primary" value="ok">Bei Twitch anmelden</button><button value="cancel" formnovalidate>Abbrechen</button></div>
+    <p class="dim">Ohne Einrichtung: <a id="manual" target="_blank" rel="noopener">Replays des Kanals auf Twitch öffnen</a>, den Link des obersten kopieren und oben einfügen.</p>
+  </form>
+</dialog>
 <main><section id="grid"></section><aside id="chat" hidden></aside></main>
 <section id="lists">
   <div><h2>Gemerkte Stellen</h2><ul id="marks"></ul></div>
@@ -88,7 +109,7 @@ function parseSource(v) {
   return /^\w{2,25}$/.test(c || '') && !['videos', 'directory', 'settings', 'search', 'downloads'].includes(c) ? { channel: c.toLowerCase() } : null;
 }
 function msg(t) { $('msg').textContent = t || ''; $('msg').hidden = !t; }
-const label = s => s.channel ? s.channel + ' (live)' : 'Replay ' + s.video;
+const label = s => s.live ? s.live + ' (zurückgespult)' : s.channel ? s.channel + ' (live)' : 'Replay ' + s.video;
 const vods = () => $('all').getAttribute('aria-pressed') === 'true' ? tiles.filter(t => t.src.video) : [active];
 
 function open(src) {
@@ -105,7 +126,7 @@ function open(src) {
   const start = src.t ?? pos[src.video]?.t ?? 0;
   const o = { width: '100%', height: '100%', parent: [location.hostname], autoplay: true, muted: tiles.length > 0 };
   if (src.video) { o.video = src.video; o.time = stamp(start); } else o.channel = src.channel;
-  const t = { src: { video: src.video, channel: src.channel }, el, player: new Twitch.Player(video.id, o), playing: false };
+  const t = { src: { video: src.video, channel: src.channel, live: src.live }, el, player: new Twitch.Player(video.id, o), playing: false };
   const P = Twitch.Player;
   t.player.addEventListener(P.PLAYING, () => { t.playing = true; if (t === active) quality(); });
   t.player.addEventListener(P.ENDED, () => { if (t.src.video) { t.ended = true; delete pos[t.src.video]; save('pos', pos); lists(); } });
@@ -122,14 +143,14 @@ const persist = () => save('open', tiles.map(t => t.src));
 function setActive(t) {
   active = t;
   tiles.forEach(x => { x.el.classList.toggle('active', x === t); try { x.player.setMuted(x !== t); } catch {} });
-  $('bar').hidden = !t; $('vod').hidden = !t?.src.video;
+  $('bar').hidden = !t; $('vod').hidden = !t?.src.video; $('live').hidden = !t?.src.channel; $('golive').hidden = !t?.src.live;
   if (t) { quality(); tick(); }
   view();
 }
 function view() {
   $('grid').classList.toggle('focus', focus); $('layout').setAttribute('aria-pressed', focus);
   $('chatBtn').setAttribute('aria-pressed', chat); $('chat').hidden = !chat || !active;
-  const c = chat && active ? active.src.channel || '-' : null;
+  const c = chat && active ? active.src.channel || active.src.live || '-' : null;
   if (c === chatFor) return; chatFor = c; $('chat').replaceChildren();
   if (c === '-') { const p = document.createElement('p'); p.textContent = 'Twitch bietet den Chat von Replays nicht zum Einbetten an. Live-Chat erscheint, wenn du einen Live-Kanal auswählst.'; $('chat').append(p); }
   else if (c) { const f = document.createElement('iframe'); f.title = 'Chat von ' + c; f.src = `https://www.twitch.tv/embed/${c}/chat?parent=${location.hostname}&darkpopout`; $('chat').append(f); }
@@ -149,6 +170,43 @@ function seek(t, s) { t.ended = false; const d = t.player.getDuration(); t.playe
 const skip = n => vods().forEach(t => seek(t, t.player.getCurrentTime() + n));
 function toggle() { const p = active.player.isPaused(); (active.src.video ? vods() : [active]).forEach(t => p ? t.player.play() : t.player.pause()); }
 
+// Live zurückspulen: das Replay des laufenden Streams über die Twitch-API suchen und dort weiterschauen
+let auth = load('auth', {});
+const redirectUri = location.origin + location.pathname;
+function setup(channel) { $('redirect').textContent = redirectUri; $('cid').value = auth.id || ''; $('manual').href = `https://www.twitch.tv/${channel}/videos?filter=archives&sort=time`; $('setup').showModal(); }
+$('setupForm').onsubmit = e => {
+  if (e.submitter?.value !== 'ok') return;
+  const id = $('cid').value.trim(); if (!/^\w{10,}$/.test(id)) { e.preventDefault(); return $('cid').focus(); }
+  auth = { id, state: crypto.randomUUID() }; save('auth', auth);
+  location.href = 'https://id.twitch.tv/oauth2/authorize?' + new URLSearchParams({ response_type: 'token', client_id: id, redirect_uri: redirectUri, scope: '', state: auth.state });
+};
+async function api(path) {
+  const r = await fetch('https://api.twitch.tv/helix/' + path, { headers: { 'Client-Id': auth.id, Authorization: 'Bearer ' + auth.token } });
+  if (r.status === 401) throw 'login'; if (!r.ok) throw new Error(r.status);
+  return (await r.json()).data;
+}
+function swap(t, src) { close(t); open(src); }
+let busy = false;
+async function rewind(back) {
+  const t = active, channel = t.src.channel;
+  if (!auth.token) return setup(channel);
+  if (busy) return; busy = true;
+  try {
+    const [stream] = await api('streams?user_login=' + channel);
+    if (!stream) return msg(channel + ' ist gerade nicht live.');
+    const video = (await api(`videos?user_id=${stream.user_id}&type=archive&first=5`)).find(v => v.stream_id === stream.id);
+    if (!video) return msg(channel + ' speichert keine öffentlichen Replays (oder der Stream läuft erst seit Kurzem). Dann lässt sich der Live-Stream nicht zurückspulen.');
+    if (!tiles.includes(t)) return;
+    const now = (Date.now() - new Date(video.created_at)) / 1000;
+    swap(t, { video: video.id, live: channel, t: back === 'all' ? 0 : Math.max(0, now - back) });
+  } catch (e) { if (e === 'login') setup(channel); else msg('Twitch hat nicht geantwortet. Versuch es gleich nochmal.'); }
+  finally { busy = false; }
+}
+{ const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
+  if (h.get('access_token') && auth.state && h.get('state') === auth.state) { auth = { id: auth.id, token: h.get('access_token') }; save('auth', auth); }
+  else if (q.get('error')) msg('Die Twitch-Anmeldung wurde abgebrochen.');
+  if (h.has('access_token') || q.has('error')) history.replaceState(null, '', location.pathname); }
+
 function lists() {
   const row = (text, go, del) => { const li = document.createElement('li'), a = document.createElement('button'), b = document.createElement('button'); a.textContent = text; a.onclick = go; b.textContent = 'Löschen'; b.onclick = del; li.append(a, b); return li; };
   const fill = (id, rows, empty) => { if (rows.length) $(id).replaceChildren(...rows); else { const li = document.createElement('li'); li.className = 'dim'; li.textContent = empty; $(id).replaceChildren(li); } };
@@ -162,7 +220,8 @@ $('chatBtn').onclick = () => { chat = !chat; save('chat', chat); view(); };
 $('all').onclick = e => e.target.setAttribute('aria-pressed', e.target.getAttribute('aria-pressed') !== 'true');
 $('quality').onchange = e => active.player.setQuality(e.target.value);
 $('bar').onclick = async e => {
-  const { skip: n, act } = e.target.dataset;
+  const { skip: n, act, back } = e.target.dataset;
+  if (back) rewind(back === 'all' ? back : +back); if (act === 'golive') swap(active, { channel: active.src.live });
   if (n) skip(+n); if (act === 'toggle') toggle();
   if (act === 'mark') { const t = active.player.getCurrentTime(), video = active.src.video, note = prompt('Notiz zu ' + fmt(t) + ' (optional):', ''); if (note !== null) { marks.unshift({ video, t, note }); save('marks', marks); lists(); } }
   if (act === 'link') { const l = `https://www.twitch.tv/videos/${active.src.video}?t=${stamp(active.player.getCurrentTime())}`; try { await navigator.clipboard.writeText(l); e.target.textContent = 'Kopiert'; setTimeout(() => e.target.textContent = 'Link mit Zeit', 1500); } catch { prompt('Link:', l); } }
@@ -171,7 +230,7 @@ addEventListener('keydown', e => {
   if (!active || e.ctrlKey || e.altKey || e.metaKey || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return;
   const v = active.src.video, k = e.key.toLowerCase();
   if (k === ' ' || k === 'k') toggle(); else if (v && k === 'arrowleft') skip(-10); else if (v && k === 'arrowright') skip(10);
-  else if (v && k === 'j') skip(-30); else if (v && k === 'l') skip(30); else if (/^[1-4]$/.test(k) && tiles[k - 1]) setActive(tiles[k - 1]); else return;
+  else if (v && k === 'j') skip(-30); else if (v && k === 'l') skip(30); else if (!v && k === 'arrowleft') rewind(30); else if (/^[1-4]$/.test(k) && tiles[k - 1]) setActive(tiles[k - 1]); else return;
   e.preventDefault();
 });
 setInterval(tick, 1000);
